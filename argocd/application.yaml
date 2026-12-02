@@ -1,0 +1,72 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: geospatial-analysis-cpl
+  namespace: openshift-gitops
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/maladroitcat/geospatial-analysis.git
+    targetRevision: geospatial_demo
+    path: chart/cpl-coverage
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cpl-coverage
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Only apply resources that differ from Git. Without this every sync
+      # re-applies the workbench Notebooks too, and each apply runs through
+      # the notebook controller, which re-emits its TLS env vars in a random
+      # order -- a new pod template, so the workbench restarts on any push.
+      - ApplyOutOfSyncOnly=true
+      # When a Notebook does change in Git, keep the fields listed under
+      # ignoreDifferences as they are live instead of rewriting them.
+      - RespectIgnoreDifferences=true
+    # On a fresh cluster the GitOps operator grants Argo CD rights in the new
+    # namespace a few seconds after the namespace is created, so the first
+    # attempt can hit permission errors. Retrying lets the sync recover.
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
+  # The RHOAI notebook controller decorates Notebook CRs at reconcile time
+  # (oauth sidecar, trusted-CA mounts, Elyra/MLflow wiring). Without these
+  # exclusions selfHeal reverts the injections on every sync, and the
+  # controller re-emits the TLS env vars in a fresh random order each time,
+  # changing the pod template hash and rolling the workbench.
+  ignoreDifferences:
+    # templates/mlflow-storage.yaml's PostSync job patches the shared MLflow
+    # instance (templates/mlflow-instance.yaml) at runtime to point artifacts
+    # at the generated bucket and inject its credentials. Without these
+    # exclusions selfHeal would revert the job's patches on every sync.
+    - group: mlflow.opendatahub.io
+      kind: MLflow
+      jsonPointers:
+        - /spec/artifactsDestination
+        - /spec/envFrom
+        - /spec/caBundleConfigMap
+    - group: kubeflow.org
+      kind: Notebook
+      jqPathExpressions:
+        - '.spec.template.spec.containers[] | select(.name == "kube-rbac-proxy")'
+        - '.spec.template.spec.containers[].env[] | select(.name | test("^(KF_PIPELINES_SSL_SA_CERTS|PIPELINES_SSL_SA_CERTS|GIT_SSL_CAINFO|PIP_CERT|REQUESTS_CA_BUNDLE|SSL_CERT_FILE|MLFLOW_)"))'
+        - '.spec.template.spec.containers[].volumeMounts[] | select(.name | test("^(trusted-ca|runtime-images|elyra-dsp-details|kube-rbac-proxy)"))'
+        - '.spec.template.spec.volumes[] | select(.name | test("^(trusted-ca|runtime-images|elyra-dsp-details|kube-rbac-proxy)"))'
+        - '.spec.template.spec.serviceAccountName'
+    # OpenShift's ServiceAccount controller appends a dockercfg secret for the
+    # internal registry to every SA. ArgoCD treats that as drift and removes it,
+    # the controller re-adds it, and the sync never settles.
+    - group: ''
+      kind: ServiceAccount
+      jsonPointers:
+        - /imagePullSecrets
+        - /secrets

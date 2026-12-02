@@ -128,5 +128,11 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
+.claude/
+
+# model artifact fetched from S3 at build time
+model-image/model.json
+model-image/data/
+
 .DS_Store
 .ipynb_checkpoints
