@@ -47,13 +47,3 @@ Two steps stay manual by design:
 2. **Deploy the model** from the dashboard (*Models → Deploy model*) as `cov-1`, using the existing **CPL Data** connection with the path `models/coverage-model/`.
 
 The MCP server and the endpoint-test notebook expect that deployment to be named `cov-1` with token authentication on.
-
-## Credits
-
-Danielle Hahn
-
-## Abby Reynolds
-
-Rajvi Shah
-
-Tasnim
