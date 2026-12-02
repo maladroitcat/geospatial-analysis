@@ -7,7 +7,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/maladroitcat/geospatial-analysis.git
-    targetRevision: geospatial_demo
+    targetRevision: main
     path: chart/cpl-coverage
     helm:
       valueFiles:
